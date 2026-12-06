@@ -116,6 +116,15 @@ def test_workspace(tmp_path_factory: pytest.TempPathFactory) -> TestWorkspace:
     (workdir / "english_dir").mkdir()
     (workdir / "english_file.txt").write_text("en\n", encoding="utf-8")
 
+    # Japanese fixtures for Romaji completion
+    (workdir / "音楽").mkdir()
+    (workdir / "音楽" / "グランツーリスモ オリジナル・ゲームサウンドトラック.flac").write_text(
+        "gt\n", encoding="utf-8"
+    )
+    (workdir / "水樹奈々 - 七色ジェネレータ").mkdir()
+    (workdir / "おはよう.txt").write_text("ohayo\n", encoding="utf-8")
+    (workdir / "にはお.txt").write_text("nihao\n", encoding="utf-8")
+
     script_file = workdir / "脚本文档.sh"
     script_file.write_text("#!/usr/bin/env bash\necho ok\n", encoding="utf-8")
     script_file.chmod(0o755)
@@ -177,7 +186,7 @@ class BashPtySession:
         env = {
             "PATH": f"{matcher_bin.parent}:/usr/local/bin:/usr/bin:/bin",
             "HOME": str(workspace.fake_home),
-            "XDG_CACHE_HOME": str(tmp_dir / "cache"),
+            "XDG_CACHE_HOME": str(workspace.root / "cache"),
             "TERM": "dumb",
             "LC_ALL": locale,
             "LANG": locale,

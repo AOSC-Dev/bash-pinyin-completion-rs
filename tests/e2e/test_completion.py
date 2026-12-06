@@ -123,3 +123,60 @@ def test_menu_complete_forward_and_backward(bash_pty_menu: BashPtySession) -> No
     seen = {first.line.strip(), second.line.strip()}
     assert seen == {"ls 拼音.txt", "ls 朋友.txt"}
     assert back.line.strip() == first.line.strip()
+
+
+def test_romaji_mode_in_interactive_shell(bash_pty: BashPtySession) -> None:
+    """Romaji-only mode should complete Japanese paths (including 々 and partial kana) without enabling Pinyin."""
+    bash_pty.run_cmd('export PINYIN_COMP_MODE="Romaji"')
+
+    res_word = bash_pty.complete("cd ongak")
+    assert res_word.line == "cd 音楽/"
+
+    res_noma = bash_pty.complete("cd mizukinana")
+    assert res_noma.line == r"cd 水樹奈々\ -\ 七色ジェネレータ/"
+
+    res_kana = bash_pty.complete("ls ohay")
+    assert res_kana.line.strip() == "ls おはよう.txt"
+
+    # Pinyin should not match when only Romaji is configured
+    res_no_pinyin = bash_pty.complete("cd zg")
+    assert res_no_pinyin.line == "cd zg"
+
+
+def test_romaji_and_pinyin_mixed_in_interactive_shell(bash_pty: BashPtySession) -> None:
+    """Quanpin,Romaji should complete both Chinese and Japanese paths in the same shell."""
+    bash_pty.run_cmd('export PINYIN_COMP_MODE="Quanpin,Romaji"')
+
+    res_zh = bash_pty.complete("cd zg")
+    assert res_zh.line == "cd 中国/"
+
+    res_ja = bash_pty.complete("cd ongaku")
+    assert res_ja.line == "cd 音楽/"
+
+    res_both = bash_pty.complete("ls nihao", tabs=2)
+    assert "你好 世界" in res_both.raw_output
+    assert "にはお.txt" in res_both.raw_output
+
+
+def test_romaji_nested_path_completion(bash_pty: BashPtySession) -> None:
+    """Completing a Japanese file inside a Japanese parent directory should preserve prefix and escaping."""
+    bash_pty.run_cmd('export PINYIN_COMP_MODE="Romaji"')
+
+    res = bash_pty.complete("ls 音楽/guran")
+    assert res.line.strip() == r"ls 音楽/グランツーリスモ\ オリジナル・ゲームサウンドトラック.flac"
+
+
+def test_romaji_and_pinyin_menu_complete_cycle(bash_pty_menu: BashPtySession) -> None:
+    """In Quanpin,Romaji + menu-complete, `ls nihao` should cycle between Chinese and Japanese matches."""
+    bash_pty_menu.run_cmd('export PINYIN_COMP_MODE="Quanpin,Romaji"')
+
+    first = bash_pty_menu.complete("ls nihao", tabs=2)
+    second = bash_pty_menu.complete("ls nihao", tabs=3)
+
+    bash_pty_menu.child.send("ls nihao\t\t\t\x1b[Z")
+    back = bash_pty_menu.probe_line()
+    bash_pty_menu.reset_line()
+
+    seen = {first.line.strip(), second.line.strip()}
+    assert seen == {r"ls 你好\ 世界", "ls にはお.txt"} or seen == {r"ls 你好\ 世界/", "ls にはお.txt"}
+    assert back.line.strip() == first.line.strip()

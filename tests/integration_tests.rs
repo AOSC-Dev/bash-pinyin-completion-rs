@@ -434,3 +434,238 @@ fn test_romaji_full_word_support() {
     }
     .run();
 }
+
+#[test]
+fn test_romaji_only_does_not_enable_pinyin() {
+    use std::collections::HashMap;
+    let mut env_vars = HashMap::new();
+    env_vars.insert("PINYIN_COMP_MODE", "Romaji");
+
+    TestCase {
+        envs: Some(&env_vars),
+        args: vec!["nihao"],
+        stdin: "你好\nにはお\n",
+        stdout: "にはお\n",
+        ..Default::default()
+    }
+    .run();
+
+    TestCase {
+        envs: Some(&env_vars),
+        args: vec!["zg"],
+        stdin: "中国\n音楽\n",
+        stdout: "",
+        ..Default::default()
+    }
+    .run();
+}
+
+#[test]
+fn test_romaji_noma_and_ime_variants() {
+    use std::collections::HashMap;
+    let mut env_vars = HashMap::new();
+    env_vars.insert("PINYIN_COMP_MODE", "Romaji");
+
+    // Full word and noma (々) matching
+    TestCase {
+        envs: Some(&env_vars),
+        args: vec!["ongaku"],
+        stdin: "音楽\n文書\n",
+        stdout: "音楽\n",
+        ..Default::default()
+    }
+    .run();
+
+    TestCase {
+        envs: Some(&env_vars),
+        args: vec!["bunsho"],
+        stdin: "音楽\n文書\n",
+        stdout: "文書\n",
+        ..Default::default()
+    }
+    .run();
+
+    TestCase {
+        envs: Some(&env_vars),
+        args: vec!["mizukinana"],
+        stdin: "水樹奈々 - 七色ジェネレータ\n音楽\n",
+        stdout: "水樹奈々 - 七色ジェネレータ\n",
+        ..Default::default()
+    }
+    .run();
+
+    TestCase {
+        envs: Some(&env_vars),
+        args: vec!["shikanokonokonokokoshitantan"],
+        stdin: "鹿乃子のこのこ虎視眈々\n音楽\n",
+        stdout: "鹿乃子のこのこ虎視眈々\n",
+        ..Default::default()
+    }
+    .run();
+
+    // Hepburn IME variants (tch/cch and n'/nn before vowel/y)
+    for query in ["shuuseipatchi", "shuuseipacchi"] {
+        TestCase {
+            envs: Some(&env_vars),
+            args: vec![query],
+            stdin: "修正パッチ\n音楽\n",
+            stdout: "修正パッチ\n",
+            ..Default::default()
+        }
+        .run();
+    }
+
+    for query in ["kyan'isekainyonyo", "kyannisekainyonyo"] {
+        TestCase {
+            envs: Some(&env_vars),
+            args: vec![query],
+            stdin: "キャンヰ世界ニョニョ\n音楽\n",
+            stdout: "キャンヰ世界ニョニョ\n",
+            ..Default::default()
+        }
+        .run();
+    }
+}
+
+#[test]
+fn test_romaji_partial_kana_match() {
+    use std::collections::HashMap;
+    let mut env_vars = HashMap::new();
+    env_vars.insert("PINYIN_COMP_MODE", "Romaji");
+
+    TestCase {
+        envs: Some(&env_vars),
+        args: vec!["ohay"],
+        stdin: "おはよう\nこんにちは\n",
+        stdout: "おはよう\n",
+        ..Default::default()
+    }
+    .run();
+
+    TestCase {
+        envs: Some(&env_vars),
+        args: vec!["ongak"],
+        stdin: "音楽\n文書\n",
+        stdout: "音楽\n",
+        ..Default::default()
+    }
+    .run();
+
+    TestCase {
+        envs: Some(&env_vars),
+        args: vec!["mizukin"],
+        stdin: "水樹奈々 - 七色ジェネレータ\n音楽\n",
+        stdout: "水樹奈々 - 七色ジェネレータ\n",
+        ..Default::default()
+    }
+    .run();
+}
+
+#[test]
+fn test_romaji_pinyin_ambiguous_nihao_order_independent() {
+    use std::collections::HashMap;
+
+    for mode in ["Quanpin,Romaji", "Romaji,Quanpin"] {
+        let mut env_vars = HashMap::new();
+        env_vars.insert("PINYIN_COMP_MODE", mode);
+
+        TestCase {
+            envs: Some(&env_vars),
+            args: vec!["nihao"],
+            stdin: "你好\nにはお\n",
+            stdout: "你好\nにはお\n",
+            ..Default::default()
+        }
+        .run();
+    }
+}
+
+#[test]
+fn test_romaji_cjk_shared_kanji_mode_boundary() {
+    use std::collections::HashMap;
+
+    let mut romaji_only = HashMap::new();
+    romaji_only.insert("PINYIN_COMP_MODE", "Romaji");
+
+    // In Romaji-only mode, Chinese pinyin ("riben") must not match "日本", while "nihon" does.
+    TestCase {
+        envs: Some(&romaji_only),
+        args: vec!["riben"],
+        stdin: "日本\n音楽\n",
+        stdout: "",
+        ..Default::default()
+    }
+    .run();
+
+    TestCase {
+        envs: Some(&romaji_only),
+        args: vec!["nihon"],
+        stdin: "日本\n音楽\n",
+        stdout: "日本\n",
+        ..Default::default()
+    }
+    .run();
+
+    let mut mixed = HashMap::new();
+    mixed.insert("PINYIN_COMP_MODE", "Quanpin,Romaji");
+
+    // In mixed mode, both Chinese pinyin and Japanese romaji match shared CJK kanji.
+    for query in ["riben", "nihon"] {
+        TestCase {
+            envs: Some(&mixed),
+            args: vec![query],
+            stdin: "日本\n音楽\n",
+            stdout: "日本\n",
+            ..Default::default()
+        }
+        .run();
+    }
+}
+
+#[test]
+fn test_romaji_long_vowel_sokuon_and_halfwidth_katakana() {
+    use std::collections::HashMap;
+    let mut env_vars = HashMap::new();
+    env_vars.insert("PINYIN_COMP_MODE", "Romaji");
+
+    // Long vowel mark (ー) and middle dot (・) in katakana title
+    for query in ["guran", "gurantsu"] {
+        TestCase {
+            envs: Some(&env_vars),
+            args: vec![query],
+            stdin: "グランツーリスモ オリジナル・ゲームサウンドトラック\n音楽\n",
+            stdout: "グランツーリスモ オリジナル・ゲームサウンドトラック\n",
+            ..Default::default()
+        }
+        .run();
+    }
+
+    // Sokuon (っ)
+    TestCase {
+        envs: Some(&env_vars),
+        args: vec!["kitte"],
+        stdin: "きって\nきて\n",
+        stdout: "きって\n",
+        ..Default::default()
+    }
+    .run();
+
+    // Half-width katakana (ﾃｽﾄ / ｷｬﾝ)
+    TestCase {
+        envs: Some(&env_vars),
+        args: vec!["tesuto"],
+        stdin: "ﾃｽﾄ\n音楽\n",
+        stdout: "ﾃｽﾄ\n",
+        ..Default::default()
+    }
+    .run();
+
+    TestCase {
+        envs: Some(&env_vars),
+        args: vec!["kyan"],
+        stdin: "ｷｬﾝ\n音楽\n",
+        stdout: "ｷｬﾝ\n",
+        ..Default::default()
+    }
+    .run();
+}
