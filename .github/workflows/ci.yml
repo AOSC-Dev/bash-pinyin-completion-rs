@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  rust-tests:
+    name: Rust tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Run Rust integration tests
+        run: cargo test --locked
+
+  e2e-bash-tests:
+    name: Bash PTY e2e tests
+    runs-on: ubuntu-latest
+    container:
+      image: rust:1-trixie
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install bash-completion and pytest dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            bash-completion \
+            python3 \
+            python3-pytest \
+            python3-pexpect
+
+      - name: Verify bash and bash-completion (>= 2.12)
+        run: |
+          bash --version | head -n 1
+          bash --noprofile --norc -c \
+            'source /usr/share/bash-completion/bash_completion && declare -F _comp_compgen__call_builtin >/dev/null'
+
+      - name: Build bash-pinyin-completion-rs
+        run: cargo build --locked
+
+      - name: Run interactive Bash PTY e2e tests
+        run: pytest -v -rs tests/e2e
