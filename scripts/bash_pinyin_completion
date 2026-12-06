@@ -246,14 +246,34 @@ _comp_compgen__call_builtin() {
 # Function to add completion results
 _add_completion() {
     # cur: bash-completion's working value for the current word.
+    local caller_cur="${cur-}"
     local cur
 
-    if [[ -n ${_cur-} ]]; then
-        eval "cur=${_cur}"
+    if [[ -n ${_quoted+x} && "${_cur-}" == "$_quoted" && -n "$caller_cur" ]]; then
+        cur="$caller_cur"
+    elif [[ -n ${_cur-} ]]; then
+        cur="$_cur"
     elif [[ -n ${COMP_WORDS+x} && -n ${COMP_CWORD+x} ]]; then
         cur="${COMP_WORDS[COMP_CWORD]-}"
     else
         return
+    fi
+
+    # Unescape backslash-escaped characters (e.g. `\ `) for unquoted paths
+    # without using `eval`, which would prematurely expand `~` or `$VAR`.
+    if [[ "$cur" != "'"* && "$cur" != '"'* && "$cur" == *\\* ]]; then
+        local _unescaped="" _idx=0 _ch
+        while (( _idx < ${#cur} )); do
+            _ch="${cur:_idx:1}"
+            if [[ "$_ch" == "\\" && $(( _idx + 1 )) -lt ${#cur} ]]; then
+                ((_idx++))
+                _ch="${cur:_idx:1}"
+                [[ "$_ch" == '$' ]] && _unescaped+='\'
+            fi
+            _unescaped+="$_ch"
+            ((_idx++))
+        done
+        cur="$_unescaped"
     fi
     # origin_cur: the user's raw buffer text before any expansion
     # including quotes or ~user prefixes. in other word, "snapshot".
