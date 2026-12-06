@@ -28,10 +28,16 @@ fn is_pure_english_path(s: &str) -> bool {
     has_alpha
 }
 
-fn parse_pinyin_notation_env() -> PinyinNotation {
+struct CompMode {
+    pinyin: Option<PinyinNotation>,
+    romaji: bool,
+}
+
+fn parse_comp_mode_env() -> CompMode {
     let env_val = env::var("PINYIN_COMP_MODE").unwrap_or_default();
     let mut notation = PinyinNotation::empty();
     let mut shuangpin = Option::<PinyinNotation>::None;
+    let mut romaji = false;
 
     for mode in env_val.split(',') {
         let mode = mode.trim();
@@ -57,13 +63,17 @@ fn parse_pinyin_notation_env() -> PinyinNotation {
             "ShuangpinZrm" => {
                 shuangpin.get_or_insert(PinyinNotation::DiletterZrm);
             }
+            "Romaji" => {
+                romaji = true;
+            }
             _ => {}
         }
     }
 
     notation |= shuangpin.unwrap_or(PinyinNotation::empty());
 
-    if notation.is_empty() {
+    // Default to Quanpin when no valid mode is specified
+    if notation.is_empty() && !romaji {
         notation = PinyinNotation::Ascii;
     }
 
@@ -71,16 +81,10 @@ fn parse_pinyin_notation_env() -> PinyinNotation {
         notation |= PinyinNotation::AsciiFirstLetter;
     }
 
-    notation
-}
-
-/// Returns whether romaji is enabled (single full mode).
-fn parse_romaji_enabled() -> bool {
-    let env_val = env::var("PINYIN_COMP_MODE").unwrap_or_default();
-    for mode in env_val.split(',') {
-        if mode.trim() == "Romaji" { return true }
+    CompMode {
+        pinyin: (!notation.is_empty()).then_some(notation),
+        romaji,
     }
-    false
 }
 
 /// Get the cache directory path, respecting XDG_CACHE_HOME
@@ -135,31 +139,23 @@ fn main() {
     }
 
     let input: &str = &args[1];
-    let notation = parse_pinyin_notation_env();
-    let pinyin_config = PinyinMatchConfig::builder(notation).build();
+    let mode = parse_comp_mode_env();
+    let pinyin_config = mode
+        .pinyin
+        .map(|notation| PinyinMatchConfig::builder(notation).build());
 
-    // Build romaji config based on mode
-    // - disabled if not requested
-    // - enabled: full mode with word dictionary (cached for startup speed)
-    let romaji_enabled = parse_romaji_enabled();
-    let romanizer = romaji_enabled.then(get_or_create_romanizer);
+    // Build romaji config when enabled (full mode with word dictionary, cached for startup speed)
+    let romanizer = mode.romaji.then(get_or_create_romanizer);
+    let romaji_config = romanizer
+        .as_ref()
+        .map(|r| RomajiMatchConfig::builder().romanizer(r).build());
 
-    let romaji_config = romanizer.as_ref().map(|r| {
-        RomajiMatchConfig::builder().romanizer(r).build()
-    });
-
-    let matcher = if let Some(ref romaji) = romaji_config {
-        IbMatcher::builder(input)
-            .starts_with(true)
-            .pinyin(pinyin_config)
-            .romaji(romaji.shallow_clone())
-            .build()
-    } else {
-        IbMatcher::builder(input)
-            .starts_with(true)
-            .pinyin(pinyin_config)
-            .build()
-    };
+    let matcher = IbMatcher::builder(input)
+        .starts_with(true)
+        .is_pattern_partial(true)
+        .maybe_pinyin(pinyin_config)
+        .maybe_romaji(romaji_config.as_ref().map(|r| r.shallow_clone()))
+        .build();
 
     let stdin = std::io::stdin();
     let reader = BufReader::new(stdin.lock());
