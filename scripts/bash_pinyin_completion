@@ -179,6 +179,11 @@ __expand_env_refs() {
 _comp_compgen__call_builtin() {
     __bak_comp_compgen__call_builtin "$@"
     local original_result=$?
+
+    # Skip post-filtering calls (e.g. `_comp_compgen -R` sets _cur="")
+    if [[ -n ${_cur+x} && -z $_cur ]]; then
+        return $original_result
+    fi
     
     # Only add pinyin completion for file/directory completions
     local is_file_completion=false
